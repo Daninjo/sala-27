@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="Función privada">
+<meta property="og:description" content="Se entra con contraseña.">
+<title>Función privada</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;min-height:100dvh;background:#1e1734;color:#f3e2b4;font-family:Georgia,"Times New Roman",serif;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+main{width:100%;max-width:440px}
+main.sala{max-width:1100px}
+h1{font-size:34px;line-height:1.15;margin-bottom:12px}
+p{font-size:19px;line-height:1.45}
+form{margin-top:28px;display:grid;gap:14px}
+label{font-size:19px}
+input{width:100%;font:inherit;font-size:22px;padding:16px;border-radius:12px;border:2px solid #b07c26;background:#fffaf0;color:#261c3c;text-align:center}
+button{font:inherit;font-size:22px;font-weight:bold;padding:16px;border:0;border-radius:12px;background:#d9a441;color:#261c3c;cursor:pointer}
+button:disabled{opacity:.6}
+input:focus-visible,button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#aviso{min-height:56px;margin-top:16px}
+video{width:100%;max-height:86vh;max-height:86dvh;background:#000;border-radius:12px;display:block}
+.sala p{margin-top:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="puerta">
+  <h1>Función privada</h1>
+  <p>Se entra con la contraseña que te dieron.</p>
+  <form id="f">
+    <label for="c">Contraseña</label>
+    <input id="c" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+    <button id="b">Entrar</button>
+  </form>
+  <p id="aviso" role="status"></p>
+</main>
+<main id="sala" class="sala" hidden>
+  <video id="v" controls playsinline preload="auto"></video>
+  <p>Subí el volumen y tocá el play.</p>
+</main>
+<script>
+const $=i=>document.getElementById(i), aviso=t=>{$('aviso').textContent=t};
+// Sin mayúsculas, acentos, espacios ni signos.
+const limpiar=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+// La otra mitad de la llave viaja en el link, después del #. No está en este sitio.
+const mitad=(location.hash.match(/^#([A-Za-z0-9]{16})/)||[])[1]||'';
+let pct=0, abriendo=false;
+function bajar(){
+  return new Promise((ok,mal)=>{
+    const x=new XMLHttpRequest(); x.open('GET','funcion.bin'); x.responseType='arraybuffer';
+    x.onprogress=e=>{ if(e.lengthComputable){pct=Math.round(100*e.loaded/e.total); if(abriendo) aviso('Preparando la sala: '+pct+' %');} };
+    x.onload=()=>x.status===200?ok(x.response):mal(new Error('estado '+x.status)); x.onerror=()=>mal(new Error('red')); x.send();
+  });
+}
+let archivo=bajar(); archivo.catch(()=>{});
+$('f').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const clave=limpiar($('c').value);
+  if(!clave){aviso('Falta escribir la contraseña.');return}
+  if(!mitad){aviso('A este link le falta un pedazo. Volvé al chat y tocalo desde ahí.');return}
+  if(!(window.crypto&&crypto.subtle)){aviso('Este navegador no puede abrirlo. Probá con Chrome o Safari.');return}
+  $('b').disabled=true; abriendo=true; aviso('Preparando la sala: '+pct+' %');
+  let datos;
+  try{ datos=await archivo; }
+  catch(e){ archivo=bajar(); archivo.catch(()=>{}); aviso('Se cortó la conexión. Tocá Entrar otra vez.'); $('b').disabled=false; abriendo=false; return; }
+  aviso('Abriendo la puerta...');
+  try{
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave+'|'+mitad),'PBKDF2',false,['deriveKey']);
+    const llave=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array(datos,0,16),iterations:600000},base,{name:'AES-GCM',length:256},false,['decrypt']);
+    const claro=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(datos,16,12)},llave,new Uint8Array(datos,28));
+    $('v').src=URL.createObjectURL(new Blob([claro],{type:'video/mp4'}));
+    $('puerta').hidden=true; $('sala').hidden=false; $('v').focus();
+  }catch(e){ aviso('Esa no es. Fijate en el chat y probá de nuevo, sin apuro.'); $('b').disabled=false; abriendo=false; $('c').select(); }
+});
+</script>
+</body>
+</html>
