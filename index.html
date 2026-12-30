@@ -45,8 +45,11 @@ video{width:100%;max-height:86vh;max-height:86dvh;background:#000;border-radius:
 </main>
 <script>
 const $=i=>document.getElementById(i), aviso=t=>{$('aviso').textContent=t};
-// Sin mayúsculas, acentos, espacios ni signos.
-const limpiar=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+// Perdona mayúsculas, acentos, signos, vocales cambiadas y b por v. Prueba lo escrito entero y la última palabra sola.
+const variantes=s=>{
+  const w=s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return [...new Set([w.join(''),w[w.length-1]||''].map(x=>x.replace(/b/g,'v').replace(/[aeiou]/g,'')))].filter(Boolean);
+};
 // La otra mitad de la llave viaja en el link, después del #. No está en este sitio.
 const mitad=(location.hash.match(/^#([A-Za-z0-9]{16})/)||[])[1]||'';
 let pct=0, abriendo=false;
@@ -60,8 +63,8 @@ function bajar(){
 let archivo=bajar(); archivo.catch(()=>{});
 $('f').addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const clave=limpiar($('c').value);
-  if(!clave){aviso('Falta escribir la contraseña.');return}
+  const claves=variantes($('c').value);
+  if(!$('c').value.trim()){aviso('Falta escribir la contraseña.');return}
   if(!mitad){aviso('A este link le falta un pedazo. Volvé al chat y tocalo desde ahí.');return}
   if(!(window.crypto&&crypto.subtle)){aviso('Este navegador no puede abrirlo. Probá con Chrome o Safari.');return}
   $('b').disabled=true; abriendo=true; aviso('Preparando la sala: '+pct+' %');
@@ -70,9 +73,13 @@ $('f').addEventListener('submit',async ev=>{
   catch(e){ archivo=bajar(); archivo.catch(()=>{}); aviso('Se cortó la conexión. Tocá Entrar otra vez.'); $('b').disabled=false; abriendo=false; return; }
   aviso('Abriendo la puerta...');
   try{
-    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave+'|'+mitad),'PBKDF2',false,['deriveKey']);
-    const llave=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array(datos,0,16),iterations:600000},base,{name:'AES-GCM',length:256},false,['decrypt']);
-    const claro=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(datos,16,12)},llave,new Uint8Array(datos,28));
+    let claro=null;
+    for(const clave of claves){
+      const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(clave+'|'+mitad),'PBKDF2',false,['deriveKey']);
+      const llave=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:new Uint8Array(datos,0,16),iterations:600000},base,{name:'AES-GCM',length:256},false,['decrypt']);
+      try{ claro=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(datos,16,12)},llave,new Uint8Array(datos,28)); break; }catch(e){}
+    }
+    if(!claro) throw new Error('clave');
     $('v').src=URL.createObjectURL(new Blob([claro],{type:'video/mp4'}));
     $('puerta').hidden=true; $('sala').hidden=false; $('v').focus();
   }catch(e){ aviso('Esa no es. Fijate en el chat y probá de nuevo, sin apuro.'); $('b').disabled=false; abriendo=false; $('c').select(); }
